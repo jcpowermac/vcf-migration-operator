@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"strings"
 
 	configclient "github.com/openshift/client-go/config/clientset/versioned"
 	corev1 "k8s.io/api/core/v1"
@@ -92,20 +91,4 @@ func (s *StorageController) SetupWatches(bldr *builder.Builder) *builder.Builder
 
 func (s *StorageController) permissionReader() client.Reader {
 	return util.PermissionReader(s.APIReader, s.Client)
-}
-
-func boundConditionMessage(msg string) string {
-	if len(msg) <= util.MaxConditionMessageBytes {
-		return msg
-	}
-	const suffix = "; ...; see StorageWorkloadMigration status"
-	maxPrefixLen := util.MaxConditionMessageBytes - len(suffix)
-	if maxPrefixLen <= 0 {
-		return util.TruncateToBytes(msg, util.MaxConditionMessageBytes)
-	}
-	prefix := msg[:maxPrefixLen]
-	if lastSemi := strings.LastIndex(prefix, "; "); lastSemi > 0 {
-		prefix = prefix[:lastSemi]
-	}
-	return prefix + suffix
 }

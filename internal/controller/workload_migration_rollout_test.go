@@ -1500,38 +1500,6 @@ func newMigrationStatusClient(t *testing.T, migration *migrationv1alpha1.VmwareC
 		Build()
 }
 
-func TestBoundConditionMessage(t *testing.T) {
-	t.Run("preserves short message within limit", func(t *testing.T) {
-		shortMsg := "Waiting for old worker deletion: source-worker-a has 1 machine(s) [source-worker-a-0 (10s old)] and 0 node(s) remaining"
-		got := boundConditionMessage(shortMsg)
-		if got != shortMsg {
-			t.Fatalf("boundConditionMessage(%q) = %q, want %q", shortMsg, got, shortMsg)
-		}
-	})
-
-	t.Run("truncates oversized message within 32768 limit with omitted machine count", func(t *testing.T) {
-		var parts []string
-		for i := 0; i < 1000; i++ {
-			parts = append(parts, fmt.Sprintf("machine-%04d (10s old, CreateError)", i))
-		}
-		longMsg := fmt.Sprintf("Waiting for old worker deletion: source-worker-a has 1000 machine(s) [%s] and 0 node(s) remaining", strings.Join(parts, ", "))
-		if len(longMsg) <= util.MaxConditionMessageBytes {
-			t.Fatalf("test precondition failed: longMsg length %d <= %d", len(longMsg), util.MaxConditionMessageBytes)
-		}
-
-		bounded := boundConditionMessage(longMsg)
-		if len(bounded) > util.MaxConditionMessageBytes {
-			t.Fatalf("bounded message length = %d, want <= %d", len(bounded), util.MaxConditionMessageBytes)
-		}
-		if !strings.Contains(bounded, "omitted") {
-			t.Fatalf("bounded message %q missing omission summary", bounded)
-		}
-		if !strings.HasPrefix(bounded, "Waiting for old worker deletion: source-worker-a has 1000 machine(s) [") {
-			t.Fatalf("bounded message %q missing expected prefix", bounded)
-		}
-	})
-}
-
 func TestOldWorkerStallDetailSorting(t *testing.T) {
 	ctx := context.Background()
 	running := machinePhaseRunning

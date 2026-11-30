@@ -1,6 +1,8 @@
 package util
 
 import (
+	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -49,6 +51,76 @@ func StatusConditionChanged(prev, next metav1.Condition) bool {
 		prev.Message != next.Message ||
 		prev.ObservedGeneration != next.ObservedGeneration ||
 		!prev.LastTransitionTime.Equal(&next.LastTransitionTime)
+}
+
+// BoundConditionMessage preserves messages within MaxConditionMessageBytes and
+// truncates longer messages with the existing omitted-machine count suffix.
+func BoundConditionMessage(msg string) string {
+	if len(msg) <= MaxConditionMessageBytes {
+		return msg
+	}
+
+	totalMachines := countMachinesInMessage(msg)
+	const countPrefix = "; ... and "
+	const countSuffix = " more machine(s) omitted"
+	suffixEst := fmt.Sprintf("%s%d%s", countPrefix, totalMachines, countSuffix)
+	maxPrefixLen := MaxConditionMessageBytes - len(suffixEst)
+	if maxPrefixLen <= 0 {
+		return TruncateToBytes(suffixEst, MaxConditionMessageBytes)
+	}
+
+	prefix := TruncateToBytes(msg, maxPrefixLen)
+	if lastSemi := strings.LastIndex(prefix, "; "); lastSemi > 0 {
+		prefix = prefix[:lastSemi]
+	} else if lastComma := strings.LastIndex(prefix, ", "); lastComma > 0 {
+		prefix = prefix[:lastComma]
+	}
+
+	preservedMachines := countMachinesInMessage(prefix)
+	omitted := totalMachines - preservedMachines
+	if omitted <= 0 {
+		omitted = 1
+	}
+
+	suffix := fmt.Sprintf("%s%d%s", countPrefix, omitted, countSuffix)
+	if len(prefix)+len(suffix) > MaxConditionMessageBytes {
+		prefix = TruncateToBytes(prefix, MaxConditionMessageBytes-len(suffix))
+	}
+
+	return prefix + suffix
+}
+
+func countMachinesInMessage(msg string) int {
+	count := 0
+	start := 0
+	for {
+		open := strings.Index(msg[start:], "[")
+		if open == -1 {
+			break
+		}
+		openIdx := start + open + 1
+		close := strings.Index(msg[openIdx:], "]")
+		if close == -1 {
+			count += countMachineEntries(msg[openIdx:])
+			break
+		}
+		closeIdx := openIdx + close
+		count += countMachineEntries(msg[openIdx:closeIdx])
+		start = closeIdx + 1
+	}
+	return count
+}
+
+func countMachineEntries(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	c := strings.Count(s, ")")
+	if c > 0 {
+		return c
+	}
+	return strings.Count(s, ",") + 1
 }
 
 // TruncateToBytes truncates s to at most maxBytes bytes without splitting a UTF-8 rune.

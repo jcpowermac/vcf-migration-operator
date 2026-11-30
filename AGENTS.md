@@ -12,7 +12,7 @@ make build                # builds bin/manager (runs manifests, generate, fmt, v
 go build -o bin/manager cmd/main.go  # build only, skip codegen
 
 # Lint
-make lint                 # run golangci-lint (v2.1.0, installs if missing)
+make lint                 # run golangci-lint (v2.11.4, installs if missing)
 make lint-fix             # lint with auto-fix
 make lint-config          # verify golangci-lint config
 

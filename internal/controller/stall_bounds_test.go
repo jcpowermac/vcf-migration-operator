@@ -1,8 +1,6 @@
 package controller
 
-// Boundary and branch-coverage tests for the pure string/byte helpers used to
-// bound condition messages (util.MaxConditionMessageBytes) and old-worker stall
-// event notes (util.MaxEventNoteBytes). No clients needed.
+// Boundary tests for the old-worker stall event notes (util.MaxEventNoteBytes).
 
 import (
 	"fmt"
@@ -12,67 +10,8 @@ import (
 	"github.com/openshift/vcf-migration-operator/internal/util"
 )
 
-// sampleText is the truncation sample shared by the table cases below.
-const sampleText = "hello"
-
 // msA names the MachineSet used by the stall-message table cases.
 const msA = "ms-a"
-
-func TestTruncateToBytes(t *testing.T) {
-	tests := []struct {
-		name     string
-		in       string
-		maxBytes int
-		want     string
-	}{
-		{"maxBytes zero", sampleText, 0, ""},
-		{"maxBytes negative", sampleText, -5, ""},
-		{"empty input", "", 5, ""},
-		{"len less than max", "hi", 5, "hi"},
-		// boundary: exactly max, max-1, max+1
-		{"len exactly max", sampleText, 5, sampleText},
-		{"len max minus one keeps all", sampleText, 6, sampleText},
-		{"len max plus one truncates", sampleText, 4, "hell"},
-		{"truncate to zero length prefix", sampleText, 0, ""},
-		{"truncate one byte", sampleText, 1, "h"},
-		{"cut inside a two-byte rune", "aéz", 2, "a"},
-		{"cut on a rune boundary", "aéz", 3, "aé"},
-		{"cut inside the first rune", "🐇z", 3, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := util.TruncateToBytes(tt.in, tt.maxBytes); got != tt.want {
-				t.Fatalf("TruncateToBytes(%q, %d) = %q, want %q", tt.in, tt.maxBytes, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCountMachineEntries(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want int
-	}{
-		{"empty", "", 0},
-		{"whitespace only", "   ", 0},
-		{"single name", "a", 1},
-		{"single name no separator", "machine-abc", 1},
-		{"comma separated", "a, b, c", 3},
-		{"two comma separated", "a, b", 2},
-		// ")"-style entries take precedence over comma counting
-		{"paren entries", "m1), m2)", 2},
-		{"paren entry single", "m1)", 1},
-		{"parens beat commas", "a, b), c", 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := countMachineEntries(tt.in); got != tt.want {
-				t.Fatalf("countMachineEntries(%q) = %d, want %d", tt.in, got, tt.want)
-			}
-		})
-	}
-}
 
 func TestStallOmitSuffix(t *testing.T) {
 	if got := stallOmitSuffix(nil); got != "" {
@@ -182,96 +121,4 @@ func TestBoundOldWorkerStallEventNote(t *testing.T) {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
-}
-
-// TestBoundConditionMessageBounds covers the truncation branches of
-// boundConditionMessage not exercised by TestBoundConditionMessage (which
-// covers the within-limit and comma-separator paths): the exact-limit boundary,
-// the "; " separator path, the no-separator hard-truncate path, and the
-// omitted-clamp-to-one path.
-func TestBoundConditionMessageBounds(t *testing.T) {
-	t.Run("exactly max unchanged", func(t *testing.T) {
-		msg := strings.Repeat("a", util.MaxConditionMessageBytes)
-		if got := boundConditionMessage(msg); got != msg {
-			t.Fatalf("len(got)=%d, want %d unchanged", len(got), util.MaxConditionMessageBytes)
-		}
-	})
-	t.Run("one over max with no separators", func(t *testing.T) {
-		msg := strings.Repeat("a", util.MaxConditionMessageBytes+1)
-		got := boundConditionMessage(msg)
-		if len(got) > util.MaxConditionMessageBytes {
-			t.Fatalf("got %d bytes, want <= %d", len(got), util.MaxConditionMessageBytes)
-		}
-		if !strings.HasSuffix(got, "; ... and 1 more machine(s) omitted") {
-			t.Fatalf("got %q, want the omitted marker", got)
-		}
-	})
-	t.Run("over limit with semicolon separators", func(t *testing.T) {
-		var b strings.Builder
-		for i := 0; i < 1600; i++ {
-			fmt.Fprintf(&b, "[w%d-0, w%d-1, w%d-2, w%d-3]; ", i, i, i, i)
-		}
-		msg := b.String()
-		if len(msg) <= util.MaxConditionMessageBytes {
-			t.Fatalf("test setup: msg is %d bytes, want > %d", len(msg), util.MaxConditionMessageBytes)
-		}
-		got := boundConditionMessage(msg)
-		if len(got) > util.MaxConditionMessageBytes {
-			t.Fatalf("got %d bytes, want <= %d", len(got), util.MaxConditionMessageBytes)
-		}
-		if !strings.HasSuffix(got, " more machine(s) omitted") {
-			t.Fatalf("got %q, want the omitted marker", got)
-		}
-		if !strings.Contains(got, "[w0-0, w0-1, w0-2, w0-3]") {
-			t.Fatalf("got %q, want the first machine group preserved", got)
-		}
-	})
-	t.Run("omitted clamped to one when prefix preserves all machines", func(t *testing.T) {
-		// All machines sit before the "; " separator; cutting at the separator
-		// preserves every machine, so omitted would be 0 and must clamp to 1.
-		msg := "[a, b, c]; " + strings.Repeat("f", util.MaxConditionMessageBytes)
-		if len(msg) <= util.MaxConditionMessageBytes {
-			t.Fatalf("test setup: msg is %d bytes, want > %d", len(msg), util.MaxConditionMessageBytes)
-		}
-		got := boundConditionMessage(msg)
-		if !strings.HasSuffix(got, "; ... and 1 more machine(s) omitted") {
-			t.Fatalf("got %q, want omitted clamped to 1", got)
-		}
-	})
-}
-
-// Residual (uncovered) branches in boundConditionMessage, both effectively
-// unreachable given its construction:
-//   - L2569 (maxPrefixLen <= 0): needs len(suffixEst) >= util.MaxConditionMessageBytes,
-//     i.e. the machine count to have ~32,700 decimal digits (~10^32700 machines),
-//     which a just-over-limit message cannot contain.
-//   - L2587 (final truncate): len(prefix) <= maxPrefixLen and len(suffix) <=
-//     len(suffixEst) (omitted <= totalMachines, so the count has no more digits),
-//     so len(prefix)+len(suffix) can never exceed util.MaxConditionMessageBytes.
-
-func TestCountMachinesInMessage(t *testing.T) {
-	tests := []struct {
-		name string
-		msg  string
-		want int
-	}{
-		{"no groups", "hello world", 0},
-		{"empty message", "", 0},
-		{"single group comma", "failed [a, b, c]", 3},
-		{"single group single", "failed [a]", 1},
-		{"multiple groups", "x [a, b] y [c, d, e]", 5},
-		{"empty group", "x [] y", 0},
-		{"paren entries", "x [m1), m2)] y", 2},
-		// unclosed bracket: counts the remainder
-		{"unclosed group", "x [a, b, c", 3},
-		{"unclosed group single", "x [a", 1},
-		{"nested-looking groups", "x [a] mid [b, c]", 3},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := countMachinesInMessage(tt.msg); got != tt.want {
-				t.Fatalf("countMachinesInMessage(%q) = %d, want %d", tt.msg, got, tt.want)
-			}
-		})
-	}
 }

@@ -1123,7 +1123,7 @@ func (r *VmwareCloudFoundationMigrationReconciler) ensureWorkloadMigratedRollout
 		}
 		log.V(1).Info("old worker deletion in progress", "detail", detail)
 		util.SetCondition(migration, condType, metav1.ConditionFalse, migrationv1alpha1.ReasonProgressing,
-			boundConditionMessage("Waiting for old worker deletion: "+detail))
+			util.BoundConditionMessage("Waiting for old worker deletion: "+detail))
 		if key != r.lastStallEventKey || time.Since(r.lastStallEventTime) >= stallEventInterval {
 			r.Recorder.Eventf(migration, nil, "Warning", "OldWorkersStalled", "OldWorkersStalled", eventNote)
 			r.lastStallEventKey = key
@@ -2711,77 +2711,6 @@ func stallOmitSuffixFit(omitted []string, maxSuffixBytes int) string {
 	}
 
 	return util.TruncateToBytes(fmt.Sprintf("; ... and %d more machine(s) omitted", len(omitted)), maxSuffixBytes)
-}
-
-// boundConditionMessage ensures a condition message does not exceed
-// util.MaxConditionMessageBytes (32768 characters), preserving the message
-// when within the limit and truncating with an omitted machine count when exceeded.
-func boundConditionMessage(msg string) string {
-	if len(msg) <= util.MaxConditionMessageBytes {
-		return msg
-	}
-
-	totalMachines := countMachinesInMessage(msg)
-	const countPrefix = "; ... and "
-	const countSuffix = " more machine(s) omitted"
-	suffixEst := fmt.Sprintf("%s%d%s", countPrefix, totalMachines, countSuffix)
-	maxPrefixLen := util.MaxConditionMessageBytes - len(suffixEst)
-	if maxPrefixLen <= 0 {
-		return util.TruncateToBytes(suffixEst, util.MaxConditionMessageBytes)
-	}
-
-	prefix := msg[:maxPrefixLen]
-	if lastSemi := strings.LastIndex(prefix, "; "); lastSemi > 0 {
-		prefix = prefix[:lastSemi]
-	} else if lastComma := strings.LastIndex(prefix, ", "); lastComma > 0 {
-		prefix = prefix[:lastComma]
-	}
-
-	preservedMachines := countMachinesInMessage(prefix)
-	omitted := totalMachines - preservedMachines
-	if omitted <= 0 {
-		omitted = 1
-	}
-
-	suffix := fmt.Sprintf("%s%d%s", countPrefix, omitted, countSuffix)
-	if len(prefix)+len(suffix) > util.MaxConditionMessageBytes {
-		prefix = util.TruncateToBytes(prefix, util.MaxConditionMessageBytes-len(suffix))
-	}
-
-	return prefix + suffix
-}
-
-func countMachinesInMessage(msg string) int {
-	count := 0
-	start := 0
-	for {
-		open := strings.Index(msg[start:], "[")
-		if open == -1 {
-			break
-		}
-		openIdx := start + open + 1
-		close := strings.Index(msg[openIdx:], "]")
-		if close == -1 {
-			count += countMachineEntries(msg[openIdx:])
-			break
-		}
-		closeIdx := openIdx + close
-		count += countMachineEntries(msg[openIdx:closeIdx])
-		start = closeIdx + 1
-	}
-	return count
-}
-
-func countMachineEntries(s string) int {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	c := strings.Count(s, ")")
-	if c > 0 {
-		return c
-	}
-	return strings.Count(s, ",") + 1
 }
 
 // logStalledWorkerMachine logs allow-listed diagnostics for a stalled old worker

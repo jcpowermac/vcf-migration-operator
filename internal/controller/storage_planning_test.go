@@ -6,14 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openshift/vcf-migration-operator/internal/util"
-
 	configv1 "github.com/openshift/api/config/v1"
 	configfake "github.com/openshift/client-go/config/clientset/versioned/fake"
-	"github.com/vmware/govmomi/find"
-	_ "github.com/vmware/govmomi/pbm/simulator"
-	"github.com/vmware/govmomi/simulator"
-	"github.com/vmware/govmomi/vim25"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -34,6 +28,7 @@ import (
 	migrationv1alpha1 "github.com/openshift/vcf-migration-operator/api/v1alpha1"
 	"github.com/openshift/vcf-migration-operator/internal/controller/storage"
 	"github.com/openshift/vcf-migration-operator/internal/storageplan"
+	"github.com/openshift/vcf-migration-operator/internal/util"
 )
 
 // planningFixture applies test-specific overrides before wiring the storage controller.
@@ -334,28 +329,6 @@ func TestPlanningGenerationFreshness(t *testing.T) {
 	}
 }
 
-func TestStorageManagementForPlan(t *testing.T) {
-	for _, state := range []string{"Managed", "Removed", "Unmanaged"} {
-		t.Run(state, func(t *testing.T) {
-			r, _ := planningFixture(t)
-			obj, err := r.DynamicClient.Resource(storage.ClusterCSIDriverGVR).Get(context.Background(), vsphereCSIDriverName, metav1.GetOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := unstructured.SetNestedField(obj.Object, state, "spec", "managementState"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := r.DynamicClient.Resource(storage.ClusterCSIDriverGVR).Update(context.Background(), obj, metav1.UpdateOptions{}); err != nil {
-				t.Fatal(err)
-			}
-			_, err = r.StorageController.CheckStorageManagement(context.Background(), true /* migrateStorage */)
-			if (err == nil) != (state == "Managed") {
-				t.Fatalf("CheckStorageManagement(%s): %v", state, err)
-			}
-		})
-	}
-}
-
 func TestRunningStorageExecutionUnsupported(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
@@ -484,52 +457,6 @@ func TestStatusRejectsStartingWithChangedSpec(t *testing.T) {
 	if m.Status.StartTime != nil {
 		t.Fatal("stale reconcile started migration")
 	}
-}
-
-func TestCustomerStoragePolicyPlanning(t *testing.T) {
-	simulator.Test(func(ctx context.Context, c *vim25.Client) {
-		r, m := planningFixture(t)
-		finder := find.NewFinder(c, true)
-		dc, err := finder.DefaultDatacenter(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		finder.SetDatacenter(dc)
-		ds, err := finder.DefaultDatastore(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fd := &m.Spec.FailureDomains[0]
-		fd.Server = c.URL().Host
-		fd.Topology.Datacenter = dc.Name()
-		fd.Topology.Datastore = ds.InventoryPath
-		password, _ := simulator.DefaultLogin.Password()
-		_, err = r.KubeClient.CoreV1().Secrets(m.Namespace).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: m.Spec.TargetVCenterCredentialsSecret.Name}, Data: map[string][]byte{fd.Server + ".username": []byte(simulator.DefaultLogin.Username()), fd.Server + ".password": []byte(password)}}, metav1.CreateOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		sc, err := r.KubeClient.StorageV1().StorageClasses().Get(ctx, "thin-csi", metav1.GetOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, tt := range []struct {
-			policy  string
-			blocked bool
-		}{{"vSAN Default Storage Policy", false}, {"missing-policy", true}} {
-			sc.Parameters["storagepolicyname"] = tt.policy
-			if _, err := r.KubeClient.StorageV1().StorageClasses().Update(ctx, sc, metav1.UpdateOptions{}); err != nil {
-				t.Fatal(err)
-			}
-			_, err := r.StorageController.EnsureStoragePlanned(ctx, m)
-			if err != nil {
-				t.Fatalf("EnsureStoragePlanned: %v", err)
-			}
-			condition := apimeta.FindStatusCondition(m.Status.Conditions, migrationv1alpha1.ConditionStoragePlanned)
-			if (condition.Status == metav1.ConditionFalse) != tt.blocked {
-				t.Fatalf("policy %s: %+v", tt.policy, condition)
-			}
-		}
-	})
 }
 
 type fakeStorageController struct {

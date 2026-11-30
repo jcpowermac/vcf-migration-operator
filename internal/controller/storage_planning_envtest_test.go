@@ -93,9 +93,9 @@ var _ = Describe("Storage planning against the API server", func() {
 		_, err = r.Reconcile(ctx, req)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(k8sClient.Get(ctx, req.NamespacedName, m)).To(Succeed())
-		storage := apimeta.FindStatusCondition(m.Status.Conditions, migrationv1alpha1.ConditionStoragePlanned)
-		Expect(storage.Status).To(Equal(metav1.ConditionFalse))
-		Expect(storage.ObservedGeneration).To(Equal(m.Generation))
+		storageCondition := apimeta.FindStatusCondition(m.Status.Conditions, migrationv1alpha1.ConditionStoragePlanned)
+		Expect(storageCondition.Status).To(Equal(metav1.ConditionFalse))
+		Expect(storageCondition.ObservedGeneration).To(Equal(m.Generation))
 		Expect(m.Status.StartTime).To(BeNil())
 	})
 

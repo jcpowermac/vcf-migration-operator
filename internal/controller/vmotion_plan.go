@@ -813,7 +813,7 @@ func frozenNodeDrift(role string, existing, candidate *migrationv1alpha1.RoleMig
 }
 
 func (r *VmwareCloudFoundationMigrationReconciler) retryVMotionPlan(ctx context.Context, migration *migrationv1alpha1.VmwareCloudFoundationMigration, baseStatus migrationv1alpha1.VmwareCloudFoundationMigrationStatus, err error) (ctrl.Result, error) {
-	message := boundConditionMessage(err.Error())
+	message := util.BoundConditionMessage(err.Error())
 	condition := apimeta.FindStatusCondition(migration.Status.Conditions, migrationv1alpha1.ConditionInfrastructurePrepared)
 	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != migrationv1alpha1.ReasonRetrying ||
 		condition.Message != message || condition.ObservedGeneration != migration.Generation {
@@ -1121,7 +1121,7 @@ func parseVMotionMachineReference(value string) (string, error) {
 }
 
 func (r *VmwareCloudFoundationMigrationReconciler) blockVMotionPlan(ctx context.Context, migration *migrationv1alpha1.VmwareCloudFoundationMigration, baseStatus migrationv1alpha1.VmwareCloudFoundationMigrationStatus, message string) (ctrl.Result, error) {
-	message = boundConditionMessage(message)
+	message = util.BoundConditionMessage(message)
 	condition := apimeta.FindStatusCondition(migration.Status.Conditions, migrationv1alpha1.ConditionInfrastructurePrepared)
 	alreadyBlocked := condition != nil && condition.Status == metav1.ConditionFalse &&
 		condition.Reason == migrationv1alpha1.ReasonFailed && condition.Message == message &&

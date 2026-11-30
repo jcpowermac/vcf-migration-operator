@@ -434,7 +434,7 @@ func storagePlanBlockedMessage(summary storagePlanSummary, blockers []migrationv
 		parts = append(parts, b.Reason+": "+b.Message)
 	}
 	parts = append(parts, "see StorageWorkloadMigration status")
-	return boundConditionMessage(strings.Join(parts, "; "))
+	return util.BoundConditionMessage(strings.Join(parts, "; "))
 }
 
 func (s *StorageController) lookupStorageOwner(ctx context.Context, ns string, owner metav1.OwnerReference) (metav1.Object, error) {
