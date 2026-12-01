@@ -161,9 +161,9 @@ revalidation.
 
 ## 3. `StoragePlanned` handler
 
-`ensureStoragePlanned` lives in `internal/controller/storage_planning.go`. Pure
-inventory and blocker logic lives in a new package `internal/storageplan` so it
-can be unit-tested without envtest.
+`StorageController.EnsureStoragePlanned` lives in
+`internal/controller/storage/planning.go`. Pure inventory and blocker logic lives
+in `internal/storageplan` and can be unit-tested without envtest.
 
 ### 3.1 Storage migration not enabled
 
