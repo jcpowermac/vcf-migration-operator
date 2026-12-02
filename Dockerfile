@@ -1,6 +1,9 @@
 ARG BUILD_IMAGE=registry.access.redhat.com/ubi9/go-toolset:latest
-ARG RUNTIME_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:latest
+ARG RUNTIME_IMAGE=registry.access.redhat.com/ubi9/ubi-minimal:latest
 FROM ${BUILD_IMAGE} as builder
+
+# FIPS-enabled Go toolchain: links against the system OpenSSL instead of Go's bundled crypto.
+ENV GOEXPERIMENT=strictfipsruntime
 
 USER 0
 WORKDIR /workspace
@@ -17,10 +20,12 @@ COPY api/ api/
 COPY internal/ internal/
 
 # Build
-RUN CGO_ENABLED=0 GOOS=linux go build -p=4 -o manager cmd/main.go
+# CGO_ENABLED=1 and -a are required for GOEXPERIMENT=strictfipsruntime: the toolchain must
+# build the standard library (not reuse the preinstalled archives) so crypto goes through OpenSSL.
+RUN CGO_ENABLED=1 GOOS=linux go build -a -p=4 -o manager cmd/main.go
 
 
-# Use ubi-micro as base image to package the manager binary
+# Use ubi-minimal as base image: it ships libcrypto, which the FIPS-enabled binary links at runtime.
 FROM ${RUNTIME_IMAGE}
 WORKDIR /
 COPY --from=builder /workspace/manager .
