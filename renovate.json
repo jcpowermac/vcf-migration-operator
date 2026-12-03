@@ -24,6 +24,13 @@
     "automergeType": "pr",
     "automergeStrategy": "rebase",
     "platformAutomerge": true,
+    "managerFilePatterns": [
+      "/\\.yaml$/",
+      "/\\.yml$/"
+    ],
+    "includePaths": [
+      ".tekton/**"
+    ],
     "addLabels": [
       "approved",
       "lgtm",
